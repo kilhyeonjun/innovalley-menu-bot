@@ -33,6 +33,8 @@ export class SlackBotService implements ISlackService {
       this.app = new App({
         token,
         signingSecret,
+        // Let scheduled checks retry safe failures, never replay an ambiguous channel write.
+        clientOptions: { retryConfig: { retries: 0 }, rejectRateLimitedCalls: true, timeout: 20_000 },
         // Socket Mode 사용 시
         ...(appToken && {
           socketMode: true,

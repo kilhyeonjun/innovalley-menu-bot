@@ -61,14 +61,18 @@ describe('CronScheduler', () => {
     expect(scheduler.getStatus().registered).toBe(true);
   });
 
-  it('화요일은 정각 외에 11:15와 마감 직전에 확인한다', async () => {
+  it('화요일은 11:15부터 11:55까지 5분마다, 마감 직전에 확인한다', async () => {
     vi.setSystemTime(new Date('2026-11-17T11:14:59+09:00'));
     scheduler.start();
     await vi.advanceTimersByTimeAsync(1000);
     expect(execute).toHaveBeenCalledTimes(2);
+    for (let tick = 1; tick <= 8; tick++) {
+      await vi.advanceTimersByTimeAsync(5 * 60_000);
+      expect(execute).toHaveBeenCalledTimes(2 + tick);
+    }
     vi.setSystemTime(new Date('2026-11-17T13:58:59+09:00'));
     await vi.advanceTimersByTimeAsync(1000);
-    expect(execute).toHaveBeenCalledTimes(3);
+    expect(execute).toHaveBeenCalledTimes(11);
   });
 
   it('발송 실패와 다음 시간 미체크는 정상 health가 아니다', async () => {

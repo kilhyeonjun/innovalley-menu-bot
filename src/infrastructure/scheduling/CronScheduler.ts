@@ -8,8 +8,8 @@ import { DailyNotice } from './DailyNotice';
 function scheduledMinute(kst: Date): number {
   const hour = kst.getUTCHours(), minute = kst.getUTCMinutes();
   if (hour === 13 && minute === 59) return 59;
-  const regular = kst.getUTCDay() === 1 && hour <= 11 ? Math.floor(minute / 10) * 10 : 0;
-  return hour === 11 && minute >= 15 ? Math.max(15, regular) : regular;
+  if (hour === 11 && minute >= 15) return Math.floor(minute / 5) * 5;
+  return kst.getUTCDay() === 1 && hour <= 11 ? Math.floor(minute / 10) * 10 : 0;
 }
 
 @injectable()
@@ -70,7 +70,7 @@ export class CronScheduler {
     return {
       registered: this.task !== null,
       timezone: 'Asia/Seoul',
-      schedule: '월 07~11시 10분마다, 그 외 평일 09~15시 매시, 평일 11:15·13:59',
+      schedule: '월 07~11시 10분마다, 그 외 평일 09~15시 매시, 평일 11:15~11:55 5분마다·13:59',
       startsAt: this.startsAt,
       checking: this.pending !== null,
       lastCheck: this.lastCheck,
