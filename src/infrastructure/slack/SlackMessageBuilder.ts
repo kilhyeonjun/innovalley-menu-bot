@@ -55,16 +55,4 @@ export class SlackMessageBuilder {
       },
     ];
   }
-
-  static buildLoadingBlocks(): KnownBlock[] {
-    return [
-      {
-        type: 'section',
-        text: {
-          type: 'mrkdwn',
-          text: '⏳ 식단표를 가져오는 중입니다...',
-        },
-      },
-    ];
-  }
 }

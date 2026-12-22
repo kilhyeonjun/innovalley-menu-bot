@@ -48,9 +48,6 @@ resource "oci_core_instance" "menu_bot" {
       # Git 설치
       apt-get install -y git
 
-      # Playwright 의존성 설치
-      npx playwright install-deps chromium
-
       # 방화벽 설정 (iptables)
       iptables -I INPUT 6 -m state --state NEW -p tcp --dport 22 -j ACCEPT
       iptables -I INPUT 6 -m state --state NEW -p tcp --dport 80 -j ACCEPT

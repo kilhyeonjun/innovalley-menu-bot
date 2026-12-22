@@ -142,13 +142,12 @@ describe('Menu Flow (E2E)', () => {
   });
 
   describe('UseCase 통합 플로우 (Mock Slack)', () => {
-    it('CrawlWeeklyMenuUseCase → SendMenuToSlackUseCase 플로우', async () => {
+    it('크롤링부터 주간 발송 이력 저장까지', async () => {
       // Mock 설정
       const mockSlackService = {
         sendMenuMessage: vi.fn().mockResolvedValue(
           Result.ok({ messageTs: '123.456', channel: 'C1234567890' })
         ),
-        sendEphemeralMenu: vi.fn(),
       };
 
       const mockCrawlerService = {

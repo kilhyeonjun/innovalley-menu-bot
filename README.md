@@ -21,18 +21,30 @@
 ## 기능
 
 ### 자동 발송
-- 평일 09:00~15:00(KST) 매시 카카오 채널에서 이번 주 식단표 확인
+- 한국 시각 월요일 07:00~11:50은 10분마다, 월요일 12~15시와 화~금 09~15시는 매시 정각에 확인
+- 월요일 11:00까지 이번 주 표를 확인하지 못하면 채널에 한 번 안내합니다. 표가 없으면 휴일을 구분할 수 없어 월요일이 공휴일이어도 안내할 수 있습니다.
+- 평일 11:15에 오늘 점심 칸을 채널에 새 글로 하루 한 번 보냅니다. 표가 늦으면 이후 확인 때 14:00 전까지만 보냅니다. 13:59에 마지막으로 재확인합니다.
+- 표의 휴무일에는 점심 알림을 생략합니다. 일부 코너만 미운영이면 표에 적힌 그대로 보여 줍니다.
 - 허용 시간대에 부팅하면 즉시 한 번 확인한 뒤 정기 확인 계속
 - 새 식단표 발견 시 지정된 Slack 채널로 발송하며, 실패하면 다음 정기 확인에서 재확인
 - `MENU_SEND_NOT_BEFORE` 이전에는 자동·수동 발송 모두 금지
 
 ### 슬래시 커맨드
-- `/식단` 입력 시 이번 주 식단표 즉시 조회
-- 캐시된 데이터 우선 반환, 없으면 실시간 크롤링
+모두 요청자에게만 보입니다. 게시일이 아닌 제목의 `[MM/DD-MM/DD]`로 이번 주를 찾고, 캐시에 없으면 카카오에서 확인합니다.
+
+| 명령 | 결과 |
+|---|---|
+| `/식단` | 이번 주 원본 |
+| `/식단 조식`, `/식단 점심`, `/식단 석식` | 오늘 해당 끼니 |
+| `/식단 내일` | 내일 조식부터 석식까지 한 장 |
+
+주말의 끼니 조회, 금요일의 내일 조회, 휴무일에는 메뉴가 없다고 안내합니다. 다른 인자는 사용법을 표시합니다.
 
 ### 중복 방지
 - `DeliveryHistory` 테이블로 채널별 발송 이력 관리
 - 동일 식단표를 같은 채널에 중복 발송하지 않음
+- 점심과 지연 안내는 `daily_notices`에 채널·한국 날짜·종류를 발송 직전에 선점합니다. 재시작이나 동시 실행에도 중복을 막기 위해 Slack 요청 이후 결과가 불확실하거나 실패해도 같은 날 자동 재전송하지 않습니다.
+- 기존 SQLite 파일을 백업한 뒤 `npx prisma migrate deploy`로 새 테이블만 추가합니다(Docker는 시작 시 자동 실행). 추가 권한·환경변수는 없습니다. 되돌릴 때는 같은 DB에 이전 이미지를 실행하고 새 테이블은 남겨 둡니다.
 
 ---
 
@@ -43,7 +55,7 @@
 │                         Interface Layer                          │
 │  ┌─────────────┐  ┌─────────────┐  ┌─────────────────────────┐  │
 │  │ HTTP Routes │  │ Slack Cmds  │  │     Cron Scheduler      │  │
-│  │  /health    │  │   /식단     │  │ 평일 09~15시 KST 매시   │  │
+│  │  /health    │  │   /식단     │  │ 주간표·점심·지연 안내   │  │
 │  │  /api/menu  │  │             │  │                         │  │
 │  └──────┬──────┘  └──────┬──────┘  └────────────┬────────────┘  │
 └─────────┼────────────────┼──────────────────────┼───────────────┘
@@ -61,7 +73,7 @@
 ┌─────────────────────────────────────────────────────────────────┐
 │                      Infrastructure Layer                        │
 │  ┌─────────────┐  ┌─────────────┐  ┌─────────────────────────┐  │
-│  │  Playwright │  │  Slack Bot  │  │    Prisma Repository    │  │
+│  │  Kakao API  │  │  Slack Bot  │  │    Prisma Repository    │  │
 │  │  Crawler    │  │  Service    │  │  (SQLite)               │  │
 │  └─────────────┘  └─────────────┘  └─────────────────────────┘  │
 └─────────────────────────────────────────────────────────────────┘
@@ -78,11 +90,11 @@
 |------|------|------|
 | Runtime | Node.js 20 | 서버 런타임 |
 | Language | TypeScript 5 | 타입 안정성 |
-| 크롤링 | Playwright | 카카오 채널 크롤링 (headless Chrome) |
+| 크롤링·이미지 | fetch, sharp | 카카오 채널 JSON 조회와 식단표 자르기 |
 | Slack | @slack/bolt | Socket Mode 기반 봇 |
 | ORM | Prisma | SQLite 데이터베이스 |
 | DI | TSyringe | 의존성 주입 컨테이너 |
-| 스케줄링 | node-cron | 평일 09~15시 KST 매시 확인 및 부팅 catch-up |
+| 스케줄링 | node-cron | 평일 정기 확인 및 부팅 시 누락 복구 |
 | 컨테이너 | Docker | 배포 환경 |
 
 ---
@@ -91,7 +103,7 @@
 
 ### 사전 요구사항
 
-- Node.js 20 이상
+- Node.js 20.9 이상
 - Docker & Docker Compose (배포 시)
 - Slack App (Bot Token, Signing Secret, App Token)
 
@@ -105,20 +117,17 @@ cd innovalley-menu-bot
 # 2. 의존성 설치
 npm install
 
-# 3. Playwright 브라우저 설치 (크롤링용)
-npx playwright install chromium
-
-# 4. 환경변수 설정
+# 3. 환경변수 설정
 cp .env.example .env
 # .env 파일을 열어 Slack 토큰 등 입력
 
-# 5. Prisma 클라이언트 생성
+# 4. Prisma 클라이언트 생성
 npm run prisma:generate
 
-# 6. 데이터베이스 마이그레이션
-npm run prisma:migrate
+# 5. 데이터베이스 마이그레이션
+npx prisma migrate deploy
 
-# 7. 개발 서버 실행
+# 6. 개발 서버 실행
 npm run dev
 ```
 
@@ -206,7 +215,7 @@ MENU_SEND_NOT_BEFORE=2026-11-16T09:00:00+09:00
 |------|-----|
 | Command | `/식단` |
 | Short Description | `이번 주 식단표 조회` |
-| Usage Hint | (비워둠) |
+| Usage Hint | `[점심 / 조식 / 석식 / 내일]` |
 
 ### 5. 앱 설치
 
@@ -322,33 +331,13 @@ docker compose -p innovalley-menu-bot logs --tail 100 menu-bot
 
 ### 이미지 관리
 
-**이미지를 직접 저장하지 않습니다.** 카카오 채널의 CDN URL만 데이터베이스에 저장합니다.
+DB에는 원본 URL만 저장합니다. 주간 알림은 원본 파일을, 끼니 알림은 메모리에서 자른 이미지를 Slack에 올립니다. 개인 조회는 주간표 URL 또는 채널에 공유하지 않고 올린 Slack 파일을 임시 응답으로 보여 줍니다.
 
-```
-[카카오 채널]                    [서버 DB]                    [Slack]
-     │                              │                           │
-     │  크롤링                      │                           │
-     ├─────────────────────────────▶│                           │
-     │  이미지 URL 추출              │                           │
-     │  (https://k.kakaocdn.net/...)│                           │
-     │                              │                           │
-     │                              │  URL 전달                  │
-     │                              ├──────────────────────────▶│
-     │                              │                           │
-     │◀─────────────────────────────┼───────────────────────────│
-     │     Slack이 URL로 이미지 로드  │                           │
-```
-
-- **장점**: 저장 공간 불필요, 항상 원본 품질 유지
-- **주의**: 카카오가 원본 이미지를 삭제하면 표시 불가
+글자 인식이나 외부 달력 없이 격자선(가로 11개·세로 9개)과 조식 라면 칸의 연녹색 배경으로 운영일을 판정합니다. 구조를 확인하지 못하면 잘못된 칸 대신 주간 원본을 보여 줍니다. 양식·배경색 변경이나 원본 삭제 시 판정 또는 조회가 어려울 수 있습니다.
 
 ### 스케줄링
 
-`node-cron`으로 평일 09~15시(KST) 매시 확인합니다.
-
-```text
-0 9-15 * * 1-5   Asia/Seoul
-```
+`node-cron`은 `Asia/Seoul` 기준으로 위 자동 발송 시간표를 따릅니다.
 
 허용 시간대 부팅 시 즉시 한 번 확인(catch-up)하고 이후 정기 확인을 이어갑니다. 시간대 밖 부팅은 다음 허용 시각을 기다립니다. `MENU_SEND_NOT_BEFORE` 이전에는 부팅 catch-up과 수동 API를 포함한 발송이 차단됩니다.
 
@@ -391,12 +380,12 @@ src/
 ├── application/               # UseCase 레이어
 │   └── use-cases/
 │       ├── CrawlWeeklyMenuUseCase.ts
-│       ├── SendMenuToSlackUseCase.ts
 │       ├── CheckAndSendMenuUseCase.ts
 │       └── GetCurrentMenuUseCase.ts
 │
 ├── infrastructure/            # 외부 시스템 구현체
-│   ├── crawling/              # PlaywrightCrawlerService
+│   ├── crawling/              # KakaoApiCrawlerService
+│   ├── image/                 # 끼니별 이미지 자르기
 │   ├── slack/                 # SlackBotService, SlackMessageBuilder
 │   ├── persistence/           # Prisma Repository 구현체
 │   └── scheduling/            # CronScheduler
@@ -432,7 +421,8 @@ npm run build
 # 테스트 (watch 모드)
 npm test
 
-# 테스트 (1회 실행)
+# 테스트 전용 DB 준비 후 1회 실행 (실제 Slack 자격 증명 없이 실행)
+DATABASE_URL=file:./test.db npx prisma migrate deploy
 npm run test:run
 
 # 테스트 커버리지

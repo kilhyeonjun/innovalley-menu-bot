@@ -41,21 +41,10 @@ export class MenuPostRepository implements IMenuPostRepository {
   }
 
   async findThisWeek(): Promise<MenuPost | null> {
+    // Include early posts from the previous week, not the same MM/DD a year ago.
     const now = new Date();
-    const startOfWeek = new Date(now);
-    const dayOfWeek = now.getDay(); // 0=일, 1=월, ..., 6=토
-    const daysSinceMonday = (dayOfWeek + 6) % 7; // 월요일=0, 화요일=1, ..., 일요일=6
-    startOfWeek.setDate(now.getDate() - daysSinceMonday);
-    startOfWeek.setHours(0, 0, 0, 0);
-
-    const found = await this.prisma.menuPost.findFirst({
-      where: {
-        publishedAt: { gte: startOfWeek },
-      },
-      orderBy: { publishedAt: 'desc' },
-    });
-
-    return found ? MenuPost.fromPersistence(found) : null;
+    const candidates = await this.findByDateRange(new Date(now.getTime() - 14 * 86400000), now);
+    return candidates.find(post => post.getWeekRange() && post.isThisWeek()) ?? null;
   }
 
   async findByDateRange(startDate: Date, endDate: Date): Promise<MenuPost[]> {

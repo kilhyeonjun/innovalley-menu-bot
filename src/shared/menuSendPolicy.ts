@@ -19,8 +19,12 @@ export function getMenuSendNotBefore(): Date {
 }
 
 /** Use UTC getters on the shifted clock so host timezone cannot change the KST window. */
+export function seoulTime(now = new Date()): Date {
+  return new Date(now.getTime() + 9 * 60 * 60 * 1000);
+}
+
 export function isMenuCheckWindow(now = new Date()): boolean {
-  const kst = new Date(now.getTime() + 9 * 60 * 60 * 1000);
+  const kst = seoulTime(now);
   return kst.getUTCDay() >= 1 && kst.getUTCDay() <= 5 &&
-    kst.getUTCHours() >= 9 && kst.getUTCHours() <= 15;
+    kst.getUTCHours() >= (kst.getUTCDay() === 1 ? 7 : 9) && kst.getUTCHours() <= 15;
 }

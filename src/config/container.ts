@@ -16,7 +16,6 @@ import {
 // Application Use Cases
 import {
   CrawlWeeklyMenuUseCase,
-  SendMenuToSlackUseCase,
   CheckAndSendMenuUseCase,
   GetCurrentMenuUseCase,
 } from '@application/use-cases';
@@ -46,7 +45,6 @@ export function setupContainer(): void {
 
   // Use Cases (자동 해결)
   container.register(CrawlWeeklyMenuUseCase, { useClass: CrawlWeeklyMenuUseCase });
-  container.register(SendMenuToSlackUseCase, { useClass: SendMenuToSlackUseCase });
   container.registerSingleton(CheckAndSendMenuUseCase);
   container.registerSingleton(CronScheduler);
   container.register(GetCurrentMenuUseCase, { useClass: GetCurrentMenuUseCase });
