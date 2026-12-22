@@ -1,15 +1,10 @@
 import { injectable, inject } from 'tsyringe';
 import { MenuPost } from '@domain/entities';
 import { IMenuPostRepository } from '@domain/repositories';
-import { ICrawlerService, ISlackService } from '@domain/services';
+import { ICrawlerService } from '@domain/services';
 import { Result } from '@shared/types/Result';
 import { DomainError, NotFoundError, ValidationError } from '@shared/errors/DomainError';
 import { getMenuSendNotBefore } from '@shared/menuSendPolicy';
-
-export interface GetCurrentMenuCriteria {
-  userId: string;
-  channel: string;
-}
 
 export interface GetCurrentMenuResult {
   post: MenuPost;
@@ -27,16 +22,11 @@ export class GetCurrentMenuUseCase {
   constructor(
     @inject(ICrawlerService)
     private readonly crawlerService: ICrawlerService,
-    @inject(ISlackService)
-    private readonly slackService: ISlackService,
     @inject(IMenuPostRepository)
     private readonly menuPostRepository: IMenuPostRepository
   ) {}
 
-  async execute(
-    criteria: GetCurrentMenuCriteria
-  ): Promise<Result<GetCurrentMenuResult, DomainError>> {
-    const { userId, channel } = criteria;
+  async execute(): Promise<Result<GetCurrentMenuResult, DomainError>> {
 
     try {
       if (Date.now() < getMenuSendNotBefore().getTime()) {
@@ -45,15 +35,7 @@ export class GetCurrentMenuUseCase {
       // 1. DB에서 이번 주 게시물 조회
       const cachedPost = await this.menuPostRepository.findThisWeek();
 
-      if (cachedPost) {
-        // 1-1. 캐시 히트: ephemeral 메시지로 응답
-        const sendResult = await this.slackService.sendEphemeralMenu({
-          menuPost: cachedPost,
-          channel,
-          userId,
-        });
-        if (sendResult.isError()) return Result.fail(sendResult.error);
-
+      if (cachedPost?.getWeekRange() && cachedPost.isThisWeek()) {
         return Result.ok({
           post: cachedPost,
           source: 'cache',
@@ -70,7 +52,7 @@ export class GetCurrentMenuUseCase {
       const { post: crawledPost } = crawlResult.value;
 
       // 3. 이번 주 게시물이 아니면 에러
-      if (!crawledPost.isThisWeek()) {
+      if (!crawledPost.getWeekRange() || !crawledPost.isThisWeek()) {
         return Result.fail(
           new NotFoundError('이번 주 식단표가 아직 업로드되지 않았습니다')
         );
@@ -78,14 +60,6 @@ export class GetCurrentMenuUseCase {
 
       // 4. 새 게시물 저장
       const savedPost = await this.menuPostRepository.save(crawledPost);
-
-      // 5. ephemeral 메시지로 응답
-      const sendResult = await this.slackService.sendEphemeralMenu({
-        menuPost: savedPost,
-        channel,
-        userId,
-      });
-      if (sendResult.isError()) return Result.fail(sendResult.error);
 
       return Result.ok({
         post: savedPost,

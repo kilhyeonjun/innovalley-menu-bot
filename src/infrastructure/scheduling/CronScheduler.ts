@@ -1,9 +1,17 @@
 import { injectable, inject } from 'tsyringe';
 import cron, { ScheduledTask } from 'node-cron';
 import { CheckAndSendMenuUseCase, CheckAndSendMenuResult } from '@application/use-cases';
-import { getMenuSendNotBefore, isMenuCheckWindow } from '@shared/menuSendPolicy';
+import { getMenuSendNotBefore, isMenuCheckWindow, seoulTime } from '@shared/menuSendPolicy';
+import { DailyNotice } from './DailyNotice';
 
-/** One attempt per KST hour; the next tick, not a long-running retry loop, retries. */
+// Last scheduled minute within the hour; shared by the timer and overdue check.
+function scheduledMinute(kst: Date): number {
+  const hour = kst.getUTCHours(), minute = kst.getUTCMinutes();
+  if (hour === 13 && minute === 59) return 59;
+  if (hour === 11 && minute >= 15) return Math.floor(minute / 5) * 5;
+  return kst.getUTCDay() === 1 && hour <= 11 ? Math.floor(minute / 10) * 10 : 0;
+}
+
 @injectable()
 export class CronScheduler {
   private task: ScheduledTask | null = null;
@@ -16,7 +24,8 @@ export class CronScheduler {
 
   constructor(
     @inject(CheckAndSendMenuUseCase)
-    private readonly checkAndSendMenuUseCase: CheckAndSendMenuUseCase
+    private readonly checkAndSendMenuUseCase: CheckAndSendMenuUseCase,
+    @inject(DailyNotice) private readonly daily: DailyNotice
   ) {}
 
   start(): void {
@@ -25,7 +34,10 @@ export class CronScheduler {
     if (!process.env.SLACK_CHANNEL_ID) {
       throw new Error('SLACK_CHANNEL_ID 환경변수가 설정되지 않았습니다');
     }
-    this.task = cron.schedule('0 9-15 * * 1-5', () => { void this.runNow(); }, {
+    this.task = cron.schedule('* 7-15 * * 1-5', () => {
+      const now = seoulTime();
+      if (now.getUTCMinutes() === scheduledMinute(now)) void this.runNow();
+    }, {
       timezone: 'Asia/Seoul',
     });
     this.registeredAt = Date.now();
@@ -42,8 +54,8 @@ export class CronScheduler {
   getStatus() {
     const now = new Date();
     const enabled = this.startsAt !== null && now.getTime() >= Date.parse(this.startsAt);
-    const due = new Date(now.getTime() + 9 * 60 * 60 * 1000);
-    if (due.getUTCHours() < 9) {
+    const due = seoulTime(now);
+    if (due.getUTCHours() < (due.getUTCDay() === 1 ? 7 : 9)) {
       due.setUTCDate(due.getUTCDate() - 1);
       due.setUTCHours(15);
     }
@@ -51,14 +63,14 @@ export class CronScheduler {
       due.setUTCDate(due.getUTCDate() - 1);
       due.setUTCHours(15);
     }
-    due.setUTCHours(Math.min(due.getUTCHours(), 15), 0, 0, 0);
+    due.setUTCHours(Math.min(due.getUTCHours(), 15), scheduledMinute(due), 0, 0);
     const dueAt = due.getTime() - 9 * 60 * 60 * 1000;
     const overdue = enabled && dueAt >= Date.parse(this.startsAt!) && dueAt >= this.registeredAt &&
       (!this.lastCheck || Date.parse(this.lastCheck) < dueAt);
     return {
       registered: this.task !== null,
       timezone: 'Asia/Seoul',
-      schedule: '0 9-15 * * 1-5',
+      schedule: '월 07~11시 10분마다, 그 외 평일 09~15시 매시, 평일 11:15~11:55 5분마다·13:59',
       startsAt: this.startsAt,
       checking: this.pending !== null,
       lastCheck: this.lastCheck,
@@ -70,7 +82,7 @@ export class CronScheduler {
   }
 
   runNow(): Promise<void> {
-    if (!this.task || !isMenuCheckWindow()) return Promise.resolve();
+    if (!this.task || !isMenuCheckWindow() || Date.now() < Date.parse(this.startsAt!)) return Promise.resolve();
     if (this.pending) return this.pending;
     this.pending = this.check().finally(() => { this.pending = null; });
     return this.pending;
@@ -89,6 +101,7 @@ export class CronScheduler {
         this.lastResult = result.value;
         this.lastError = result.value.success ? null : result.value.skipReason || '이번 주 식단표 미발송';
       }
+      await this.daily.execute(channel);
     } catch (error) {
       this.lastResult = null;
       this.lastError = error instanceof Error ? error.message : String(error);

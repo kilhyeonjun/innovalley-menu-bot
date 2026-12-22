@@ -3,7 +3,7 @@ FROM node:20-slim AS builder
 
 WORKDIR /app
 
-# Install dependencies for Prisma and Playwright
+# Install dependencies for Prisma
 RUN apt-get update && apt-get install -y \
     openssl \
     libssl-dev \
@@ -23,34 +23,18 @@ RUN npx prisma generate
 COPY . .
 
 # Build TypeScript
-RUN npm run build
+RUN npm run build && npm prune --omit=dev
 
 # Production stage
 FROM node:20-slim AS runner
 
 WORKDIR /app
 
-# Install dependencies for Prisma and Playwright
+# Install dependencies for Prisma
 RUN apt-get update && apt-get install -y \
     tini \
     openssl \
     libssl-dev \
-    # Playwright dependencies
-    libnss3 \
-    libnspr4 \
-    libatk1.0-0 \
-    libatk-bridge2.0-0 \
-    libcups2 \
-    libdrm2 \
-    libxkbcommon0 \
-    libxcomposite1 \
-    libxdamage1 \
-    libxfixes3 \
-    libxrandr2 \
-    libgbm1 \
-    libpango-1.0-0 \
-    libcairo2 \
-    libasound2 \
     && rm -rf /var/lib/apt/lists/*
 
 # Copy built files and dependencies
@@ -58,9 +42,6 @@ COPY --from=builder /app/dist ./dist
 COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/prisma ./prisma
 COPY --from=builder /app/package*.json ./
-
-# Install Playwright browsers
-RUN npx playwright install chromium
 
 # Create data directory for SQLite
 RUN mkdir -p /app/data

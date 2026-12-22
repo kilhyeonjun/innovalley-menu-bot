@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SlackBotService } from '@infrastructure/slack/SlackBotService';
+import * as menuImage from '@infrastructure/image/menuImage';
 import { MenuPostBuilder } from '../../fixtures/builders';
 
 function mockUploadResponse() {
@@ -26,7 +27,7 @@ describe('SlackBotService', () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-11-16T08:59:59+09:00'));
     const service = new SlackBotService();
-    const download = vi.spyOn(service as never, 'downloadImage');
+    const download = vi.spyOn(menuImage, 'downloadImage');
     for (const boundary of ['2026-11-16T09:00:00+09:00', '', 'invalid', '2026-11-16T09:00:00', '2026-02-30T09:00:00+09:00']) {
       vi.stubEnv('MENU_SEND_NOT_BEFORE', boundary);
       const result = await service.sendMenuMessage({
@@ -48,7 +49,7 @@ describe('SlackBotService', () => {
         files: { uploadV2: filesUploadV2 },
       },
     };
-    vi.spyOn(service as never, 'downloadImage').mockResolvedValue(
+    vi.spyOn(menuImage, 'downloadImage').mockResolvedValue(
       Buffer.from('jpeg') as never
     );
 
@@ -75,7 +76,7 @@ describe('SlackBotService', () => {
         files: { uploadV2: filesUploadV2 },
       },
     };
-    vi.spyOn(service as never, 'downloadImage').mockResolvedValue(
+    vi.spyOn(menuImage, 'downloadImage').mockResolvedValue(
       Buffer.from('jpeg') as never
     );
 

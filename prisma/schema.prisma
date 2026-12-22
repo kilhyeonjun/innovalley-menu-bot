@@ -32,3 +32,13 @@ model DeliveryHistory {
   @@unique([postId, channel])
   @@map("delivery_histories")
 }
+
+model DailyNotice {
+  channel   String
+  date      String
+  kind      String
+  claimedAt DateTime @default(now())
+
+  @@id([channel, date, kind])
+  @@map("daily_notices")
+}

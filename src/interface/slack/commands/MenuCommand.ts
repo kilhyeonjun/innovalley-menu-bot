@@ -1,76 +1,57 @@
 import { container } from 'tsyringe';
 import { App } from '@slack/bolt';
-import type { KnownBlock } from '@slack/types';
 import { GetCurrentMenuUseCase } from '@application/use-cases';
 import { SlackMessageBuilder } from '@infrastructure/slack';
-import { getMenuSendNotBefore } from '@shared/menuSendPolicy';
+import { cropMenu, downloadImage, Meal } from '@infrastructure/image/menuImage';
+import { getMenuSendNotBefore, seoulTime } from '@shared/menuSendPolicy';
 
 export function registerMenuCommand(app: App): void {
-  // /식단 커맨드 등록
   app.command('/식단', async ({ command, ack, respond }) => {
-    // 즉시 응답 (3초 제한)
     await ack();
-
-    const { user_id: userId, channel_id: channel } = command;
-    console.log(`[MenuCommand] /식단 호출 (user: ${userId}, channel: ${channel})`);
-
+    const reply = (text: string) => respond({ response_type: 'ephemeral', text });
     try {
       if (Date.now() < getMenuSendNotBefore().getTime()) {
-        await respond({
-          response_type: 'ephemeral',
-          blocks: SlackMessageBuilder.buildErrorBlocks('발송 시작 전입니다'),
-        });
+        await respond({ response_type: 'ephemeral', blocks: SlackMessageBuilder.buildErrorBlocks('발송 시작 전입니다') });
         return;
       }
-      // 로딩 메시지 표시
-      await respond({
-        response_type: 'ephemeral',
-        blocks: SlackMessageBuilder.buildLoadingBlocks(),
-      });
-
-      // UseCase 실행
-      const useCase = container.resolve(GetCurrentMenuUseCase);
-      const result = await useCase.execute({ userId, channel });
-
+      const meal = command.text?.trim() || '';
+      if (meal && !['점심', '조식', '석식', '내일'].includes(meal)) {
+        await reply('사용법: /식단 [점심 | 조식 | 석식 | 내일]');
+        return;
+      }
+      const today = seoulTime().getUTCDay();
+      const day = today + (meal === '내일' ? 1 : 0);
+      if (meal && (today === 0 || day > 5)) {
+        await reply('해당 날짜에는 메뉴가 없습니다.');
+        return;
+      }
+      const result = await container.resolve(GetCurrentMenuUseCase).execute();
       if (result.isError()) {
-        console.warn(`[MenuCommand] 실패: ${result.error.message}`);
-        await respond({
-          response_type: 'ephemeral',
-          replace_original: true,
-          blocks: SlackMessageBuilder.buildErrorBlocks(result.error.message),
-        });
+        await reply('이번 주 식단표를 확인할 수 없습니다.');
         return;
       }
-
-      const { post, source } = result.value;
-      console.log(`[MenuCommand] 성공: "${post.title}" (source: ${source})`)
-
-      const sourceBlock: KnownBlock = {
-        type: 'context',
-        elements: [
-          {
-            type: 'mrkdwn',
-            text: source === 'cache' ? '💾 캐시에서 조회' : '🔄 새로 크롤링',
-          },
-        ],
-      };
-
-      await respond({
-        response_type: 'ephemeral',
-        replace_original: true,
-        blocks: [...SlackMessageBuilder.buildMenuBlocks(post), sourceBlock],
-      });
+      const { post } = result.value;
+      if (meal) {
+        const image = await cropMenu(await downloadImage(post.imageUrl.value), day, meal as Meal);
+        if (image.kind === 'closed') {
+          await reply('해당 날짜는 휴무입니다. 메뉴가 없습니다.');
+          return;
+        }
+        if (image.kind === 'crop') {
+          // No channel_id: only the ephemeral image block references this private file.
+          const upload = await app.client.filesUploadV2({ file: image.file, filename: `menu-${day}.png` });
+          const id = upload.files?.[0]?.files?.[0]?.id;
+          if (!id) throw new Error('Slack 파일 ID 누락');
+          await respond({ response_type: 'ephemeral', blocks: [
+            { type: 'image', slack_file: { id }, alt_text: meal === '내일' ? '내일 세 끼' : `오늘 ${meal}` },
+          ] });
+          return;
+        }
+      }
+      await respond({ response_type: 'ephemeral', blocks: SlackMessageBuilder.buildMenuBlocks(post) });
     } catch (error) {
-      console.error('[MenuCommand] 에러:', error);
-      await respond({
-        response_type: 'ephemeral',
-        replace_original: true,
-        blocks: SlackMessageBuilder.buildErrorBlocks(
-          '식단표를 가져오는 중 오류가 발생했습니다.'
-        ),
-      });
+      console.error('[MenuCommand]', error);
+      await reply('식단표 조회 중 오류가 발생했습니다.');
     }
   });
-
-  console.log('[Slack] /식단 커맨드 등록됨');
 }

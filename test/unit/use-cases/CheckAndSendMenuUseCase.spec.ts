@@ -23,7 +23,6 @@ describe('CheckAndSendMenuUseCase', () => {
 
     mockSlackService = {
       sendMenuMessage: vi.fn(),
-      sendEphemeralMenu: vi.fn(),
     };
 
     mockMenuPostRepository = {

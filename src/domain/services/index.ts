@@ -9,5 +9,4 @@ export {
   type ISlackService as ISlackServiceType,
   type SendMenuMessageCriteria,
   type SendMenuMessageResult,
-  type SendEphemeralMenuCriteria,
 } from './ISlackService';

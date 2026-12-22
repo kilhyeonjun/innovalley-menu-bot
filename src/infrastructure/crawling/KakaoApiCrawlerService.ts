@@ -45,9 +45,6 @@ interface KakaoPostsResponse {
 /**
  * 카카오 채널 내부 JSON API를 사용하는 크롤러 서비스
  *
- * Playwright 기반 HTML 파싱 대신 카카오의 내부 API를 직접 호출하여
- * 안정적이고 빠른 데이터 수집이 가능합니다.
- *
  * API Endpoint: https://pf.kakao.com/rocket-web/web/profiles/{channelId}/posts
  */
 @injectable()

@@ -1,15 +1,14 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { GetCurrentMenuUseCase } from '@application/use-cases/GetCurrentMenuUseCase';
-import { ICrawlerService, ISlackService } from '@domain/services';
+import { ICrawlerService } from '@domain/services';
 import { IMenuPostRepository } from '@domain/repositories';
 import { Result } from '@shared/types/Result';
-import { CrawlingError, NotFoundError, SlackDeliveryError } from '@shared/errors/DomainError';
+import { CrawlingError, NotFoundError } from '@shared/errors/DomainError';
 import { MenuPostBuilder } from '../../fixtures/builders';
 
 describe('GetCurrentMenuUseCase', () => {
   let useCase: GetCurrentMenuUseCase;
   let mockCrawlerService: ICrawlerService;
-  let mockSlackService: ISlackService;
   let mockMenuPostRepository: IMenuPostRepository;
 
   beforeEach(() => {
@@ -18,11 +17,6 @@ describe('GetCurrentMenuUseCase', () => {
 
     mockCrawlerService = {
       crawlLatestMenu: vi.fn(),
-    };
-
-    mockSlackService = {
-      sendMenuMessage: vi.fn(),
-      sendEphemeralMenu: vi.fn(),
     };
 
     mockMenuPostRepository = {
@@ -35,7 +29,6 @@ describe('GetCurrentMenuUseCase', () => {
 
     useCase = new GetCurrentMenuUseCase(
       mockCrawlerService,
-      mockSlackService,
       mockMenuPostRepository
     );
   });
@@ -46,31 +39,22 @@ describe('GetCurrentMenuUseCase', () => {
   });
 
   describe('execute', () => {
-    const criteria = {
-      userId: 'U1234567890',
-      channel: 'C1234567890',
-    };
-
     it('시작일 전에는 캐시가 있어도 식단을 반환하거나 발송하지 않는다', async () => {
       vi.stubEnv('MENU_SEND_NOT_BEFORE', '2026-11-16T09:00:00+09:00');
       vi.setSystemTime(new Date('2026-11-13T11:00:00+09:00'));
       vi.mocked(mockMenuPostRepository.findThisWeek).mockResolvedValue(new MenuPostBuilder().thisWeek().build());
-      const result = await useCase.execute(criteria);
+      const result = await useCase.execute();
       expect(result.isError()).toBe(true);
       expect(mockMenuPostRepository.findThisWeek).not.toHaveBeenCalled();
-      expect(mockSlackService.sendEphemeralMenu).not.toHaveBeenCalled();
     });
 
-    it.each(['cache', 'crawl'])('Slack 실패시 %s 식단을 성공으로 반환하지 않는다', async (source) => {
-      const post = new MenuPostBuilder().thisWeek().build();
-      vi.mocked(mockMenuPostRepository.findThisWeek).mockResolvedValue(source === 'cache' ? post : null);
+    it('금요일에 다음 주 제목만 있으면 캐시와 새 조회 모두 거절한다', async () => {
+      vi.setSystemTime(new Date('2026-08-07T18:01:00+09:00'));
+      const post = new MenuPostBuilder().withTitle('[08/10-08/14]').build();
+      vi.mocked(mockMenuPostRepository.findThisWeek).mockResolvedValue(post);
       vi.mocked(mockCrawlerService.crawlLatestMenu).mockResolvedValue(Result.ok({ post, isNew: true }));
-      vi.mocked(mockMenuPostRepository.save).mockResolvedValue(post);
-      const failure = new SlackDeliveryError('blocked');
-      vi.mocked(mockSlackService.sendEphemeralMenu).mockResolvedValue(Result.fail(failure));
-      const result = await useCase.execute(criteria);
-      expect(result.isError()).toBe(true);
-      expect(result.error).toBe(failure);
+      expect((await useCase.execute()).error).toBeInstanceOf(NotFoundError);
+      expect(mockMenuPostRepository.save).not.toHaveBeenCalled();
     });
 
     it('캐시된 게시물이 있으면 즉시 반환한다', async () => {
@@ -80,20 +64,12 @@ describe('GetCurrentMenuUseCase', () => {
         .build();
 
       vi.mocked(mockMenuPostRepository.findThisWeek).mockResolvedValue(cachedPost);
-      vi.mocked(mockSlackService.sendEphemeralMenu).mockResolvedValue(
-        Result.ok({ messageTs: '123.456', channel: criteria.channel })
-      );
 
-      const result = await useCase.execute(criteria);
+      const result = await useCase.execute();
 
       expect(result.isOk()).toBe(true);
       expect(result.value.source).toBe('cache');
       expect(result.value.post.postId.value).toBe('cached-post');
-      expect(mockSlackService.sendEphemeralMenu).toHaveBeenCalledWith({
-        menuPost: cachedPost,
-        channel: criteria.channel,
-        userId: criteria.userId,
-      });
       expect(mockCrawlerService.crawlLatestMenu).not.toHaveBeenCalled();
     });
 
@@ -108,11 +84,8 @@ describe('GetCurrentMenuUseCase', () => {
         Result.ok({ post: crawledPost, isNew: true })
       );
       vi.mocked(mockMenuPostRepository.save).mockResolvedValue(crawledPost);
-      vi.mocked(mockSlackService.sendEphemeralMenu).mockResolvedValue(
-        Result.ok({ messageTs: '123.456', channel: criteria.channel })
-      );
 
-      const result = await useCase.execute(criteria);
+      const result = await useCase.execute();
 
       expect(result.isOk()).toBe(true);
       expect(result.value.source).toBe('crawl');
@@ -131,13 +104,12 @@ describe('GetCurrentMenuUseCase', () => {
         Result.ok({ post: lastWeekPost, isNew: false })
       );
 
-      const result = await useCase.execute(criteria);
+      const result = await useCase.execute();
 
       expect(result.isError()).toBe(true);
       expect(result.error).toBeInstanceOf(NotFoundError);
       expect(result.error.message).toContain('아직 업로드되지 않았습니다');
       expect(mockMenuPostRepository.findLatest).not.toHaveBeenCalled();
-      expect(mockSlackService.sendEphemeralMenu).not.toHaveBeenCalled();
     });
 
     it('이번 주 게시물도 없고 최근 게시물도 없으면 NotFoundError', async () => {
@@ -152,7 +124,7 @@ describe('GetCurrentMenuUseCase', () => {
       );
       vi.mocked(mockMenuPostRepository.findLatest).mockResolvedValue(null);
 
-      const result = await useCase.execute(criteria);
+      const result = await useCase.execute();
 
       expect(result.isError()).toBe(true);
       expect(result.error).toBeInstanceOf(NotFoundError);
@@ -167,7 +139,7 @@ describe('GetCurrentMenuUseCase', () => {
         Result.fail(crawlingError)
       );
 
-      const result = await useCase.execute(criteria);
+      const result = await useCase.execute();
 
       expect(result.isError()).toBe(true);
       expect(result.error).toBe(crawlingError);
