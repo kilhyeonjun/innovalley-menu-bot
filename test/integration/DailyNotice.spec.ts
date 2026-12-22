@@ -129,6 +129,20 @@ describe('일일 알림과 주차 선택', () => {
     expect(postMessage).toHaveBeenCalledOnce();
   });
 
+  it.each([
+    ['slack_webapi_rate_limited_error', 2],
+    ['slack_webapi_http_error', 1],
+    ['slack_webapi_request_error', 1],
+  ] as const)('%s 후 재시작하면 지연 안내 시도는 총 %i회다', async (code, attempts) => {
+    at('21T11:00');
+    postMessage.mockRejectedValueOnce({ code });
+    await expect(run()).rejects.toMatchObject({ code });
+    await disconnectPrisma();
+    at('21T11:10');
+    await run();
+    expect(postMessage).toHaveBeenCalledTimes(attempts);
+  });
+
   it.each(['점심', '지연 안내'])('%s 공유 결과가 불명확하면 재시작해도 다시 보내지 않는다', async kind => {
     at('21T11:15');
     if (kind === '점심') await save();
@@ -141,16 +155,27 @@ describe('일일 알림과 주차 선택', () => {
     expect(share).toHaveBeenCalledOnce();
   });
 
-  it.each(['점심', '지연 안내'])('%s 공유를 권한 부족으로 거절하면 다음 확인에서 다시 시도한다', async kind => {
-    at('21T11:15');
-    if (kind === '점심') await save();
-    const share = kind === '점심' ? completeUploadExternal : postMessage;
-    share.mockRejectedValueOnce({ code: 'slack_webapi_platform_error', data: { error: 'missing_scope' } });
-    await expect(run()).rejects.toMatchObject({ data: { error: 'missing_scope' } });
-    at('21T11:20');
-    await run();
-    await run();
-    expect(share).toHaveBeenCalledTimes(2);
+  describe.each(['점심', '지연 안내'])('%s 공유 실패 후 재시작', kind => {
+    it.each([
+      ['missing_scope', 2],
+      ['no_permission', 2],
+      ['posting_to_channel_denied', 2],
+      ['internal_error', 1],
+      ['fatal_error', 1],
+      ['request_timeout', 1],
+      ['service_unavailable', 1],
+    ] as const)('%s 응답이면 공유 시도는 총 %i회다', async (error, attempts) => {
+      at('21T11:15');
+      if (kind === '점심') await save();
+      const share = kind === '점심' ? completeUploadExternal : postMessage;
+      share.mockRejectedValueOnce({ code: 'slack_webapi_platform_error', data: { ok: false, error } });
+      await expect(run()).rejects.toMatchObject({ data: { error } });
+      await disconnectPrisma();
+      at('21T11:20');
+      await run();
+      await run();
+      expect(share).toHaveBeenCalledTimes(attempts);
+    });
   });
 
   it.each([

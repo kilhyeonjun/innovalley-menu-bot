@@ -71,10 +71,10 @@ export class DailyNotice {
       });
     } catch (error) {
       const { code, data } = error as { code?: string; data?: { error?: string } };
-      // Slack's internal_error / fatal_error may follow partial success; never replay them.
-      if (code === 'slack_webapi_rate_limited_error' || (code === 'slack_webapi_platform_error' &&
-        ['invalid_auth', 'not_authed', 'token_revoked', 'missing_scope', 'channel_not_found',
-          'not_in_channel', 'is_archived', 'invalid_arguments', 'ratelimited'].includes(data?.error ?? ''))) {
+      // Keep the claim for partial success or an unknown delivery outcome.
+      const rejected = code === 'slack_webapi_platform_error' &&
+        !['internal_error', 'fatal_error', 'request_timeout', 'service_unavailable'].includes(data?.error ?? '');
+      if (code === 'slack_webapi_rate_limited_error' || rejected) {
         await db.dailyNotice.delete({ where });
       }
       throw error;
