@@ -48,8 +48,7 @@ async function lunch(respond: Mock, attempts: number) {
 it('invalid_blocks 뒤 잠시 기다렸다가 같은 파일 ID로 성공한다', async () => {
   const respond = vi.fn().mockRejectedValueOnce(rejected('invalid_blocks')).mockResolvedValue(undefined);
   await lunch(respond, 2);
-  expect(wait).toHaveBeenCalledOnce();
-  expect(vi.mocked(wait).mock.calls[0][0]).toBeGreaterThan(0);
+  expect(vi.mocked(wait).mock.calls).toEqual([[1000], [3000]]);
   for (const [message] of respond.mock.calls) {
     expect(message.blocks).toMatchObject([{ type: 'image', slack_file: { id: 'F1' } }]);
   }
@@ -60,6 +59,7 @@ it('계속 거절되면 주간 원본을 요청자에게만 보여 준다', asyn
     if (message.blocks?.[0]?.slack_file) throw rejected('invalid_blocks');
   });
   const { message, post } = await lunch(respond, 4);
+  expect(vi.mocked(wait).mock.calls).toEqual([[1000], [3000], [6000]]);
   expect(message.blocks).toContainEqual(expect.objectContaining({ type: 'image', image_url: post.imageUrl.value }));
 });
 

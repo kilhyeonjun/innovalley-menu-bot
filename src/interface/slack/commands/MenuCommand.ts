@@ -62,8 +62,8 @@ export function registerMenuCommand(app: App): void {
           const id = upload.files?.[0]?.files?.[0]?.id;
           if (!id) throw new Error('Slack 파일 ID 누락');
           // Reserve two of Slack's five responses for the weekly fallback and error notice.
-          for (const delay of [0, 500, 1500]) {
-            if (delay) await wait(delay);
+          for (const delay of [1000, 3000, 6000]) {
+            await wait(delay);
             try {
               await respond({ response_type: 'ephemeral', blocks: [
                 { type: 'image', slack_file: { id }, alt_text: meal === '내일' ? '내일 세 끼' : `오늘 ${meal}` },
