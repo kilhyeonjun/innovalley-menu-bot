@@ -35,6 +35,10 @@ export async function cropMenu(file: Buffer, day: number, meal: Meal): Promise<M
     });
     const end = Math.floor(height * 0.12);
     const rowPositions = [0.08, 0.12, 0.24, 0.28, 0.35, 0.48, 0.60, 0.69, 0.75, 0.90, 0.96];
+    // Some templates omit the top of the ramen row. Only the operating-day probe needs it.
+    if (ys.length === rowPositions.length - 1 && ys[2] / height > rowPositions[2] + 0.03) {
+      ys.splice(2, 0, Math.round(height * rowPositions[2]));
+    }
     if (ys.length !== rowPositions.length || ys.some((y, i) =>
       Math.abs(y / height - rowPositions[i]) > 0.03)) return original;
     const xs = lines(width, x => {

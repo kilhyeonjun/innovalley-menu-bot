@@ -82,6 +82,22 @@ it('DM 성공 안내가 실패해도 재전송이나 원본 대체 없이 로그
   expect(JSON.stringify(log.mock.calls)).not.toContain(url);
 });
 
+it('조식 한식과 self라면 사이 선이 없어도 운영일의 식단만 자른다', async () => {
+  const withoutDivider = await sharp(weekly).composite([{
+    input: { create: { width: 50, height: 10, channels: 3, background: 'white' } },
+    left: 80, top: 179,
+  }]).png().toBuffer();
+  for (const meal of ['점심', '석식', '내일'] as const) {
+    const result = await images.cropMenu(withoutDivider, 2, meal);
+    expect(result.kind).toBe('crop');
+    if (result.kind === 'crop') {
+      const { height } = await sharp(result.file).metadata();
+      expect(Math.abs(height - { 점심: 670, 석식: 290, 내일: 1238 }[meal])).toBeLessThan(8);
+    }
+  }
+  expect(await images.cropMenu(withoutDivider, 5, '점심')).toEqual({ kind: 'closed' });
+});
+
 // The three-meal image has one date header, not three.
 it.each([['조식', 406], ['점심', 670], ['석식', 290], ['내일', 1238]] as const)(
   '%s 조회는 채널에 파일을 공유하지 않고 요청한 행만 표시한다', async (meal, height) => {
